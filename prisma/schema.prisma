@@ -7,7 +7,7 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// ===== Enums =====
+// ============ Enums ============
 
 enum CampaignStatus {
   active
@@ -43,19 +43,23 @@ enum NpcAliveStatus {
 }
 
 enum LocationStatus {
-  active
+  normal
+  dangerous
+  cleared
   destroyed
-  abandoned
-  restricted
   hidden
+  unknown
+  changed
   archived
   deleted
 }
 
 enum QuestStatus {
+  not_started
   active
   completed
   failed
+  on_hold
   abandoned
   archived
   deleted
@@ -73,15 +77,25 @@ enum ParticipantType {
   encounter_creature
 }
 
-enum DiceRollType {
+enum ParticipantFaction {
+  party
+  ally
+  enemy
+  neutral
+}
+
+enum RollType {
+  custom
   ability_check
-  saving_throw
-  attack_roll
-  damage_roll
   skill_check
+  saving_throw
   initiative
+  attack
+  damage
   death_save
-  other
+  concentration_save
+  tool_check
+  non_standard_action
 }
 
 enum AdvantageState {
@@ -94,11 +108,19 @@ enum DmRulingResult {
   success
   failure
   partial_success
+  success_with_cost
+  delayed_success
+  new_risk
+  invalid
+  requires_followup_check
+  custom_ruling
+  no_roll_needed
+  impossible
+  information_only
   hit
   miss
   critical
   fumble
-  invalid
   override
   unknown
 }
@@ -122,8 +144,7 @@ enum LogType {
   state_candidate_confirm
   state_candidate_apply
   backup
-  import
-  export
+  import_export
   archive
   soft_delete
   rule_ruling
@@ -140,14 +161,15 @@ enum DraftType {
   location
   quest_hook
   session_summary
-  state_change_candidates
-  rule_explain
+  state_change_candidate
+  rule_explanation
   log_rewrite
   next_session_prep
+  custom
 }
 
 enum DraftStatus {
-  drafting
+  draft
   pending
   confirmed
   rejected
@@ -163,25 +185,24 @@ enum CandidateStatus {
 }
 
 enum SourceType {
+  srd
+  official
+  homebrew
+  temporary_ruling
+  ai_explanation
+  note
   manual
   imported
   scenario_summary
-  ai_draft
-  temporary_ruling
-}
-
-enum RuleSourceType {
-  official
-  srd
-  house_rule
-  temporary_ruling
-  custom
+  temporary
 }
 
 enum RuleVerifiedStatus {
   verified
   unverified
-  disputed
+  dm_confirmed
+  deprecated
+  conflict
 }
 
 enum RewardType {
@@ -213,43 +234,43 @@ enum BackupStatus {
   failed
 }
 
-// ===== P0 Tables =====
+// ============ P0 Tables ============
 
 model Campaign {
-  id                 String          @id @default(cuid())
-  name               String
-  description        String?
-  status             CampaignStatus  @default(active)
-  ruleset_id         String          @default("DND_5E_2014_BASE")
-  ruleset_name       String?
-  ruleset_family     String          @default("DND_5E")
-  ruleset_version    String          @default("2014")
-  srd_version        String?
-  ruleset_note       String?
-  current_session_id String?
+  id                  String          @id @default(cuid())
+  name                String
+  description         String?
+  status              CampaignStatus  @default(active)
+  ruleset_id          String          @default("DND_5E_2014_BASE")
+  ruleset_name        String?
+  ruleset_family      String          @default("DND_5E")
+  ruleset_version     String          @default("2014")
+  srd_version         String?
+  ruleset_note        String?
+  current_session_id  String?
   current_location_id String?
-  current_game_time  String?
-  dm_notes           String?
-  schema_version     String          @default("0.1.0")
-  created_at         DateTime        @default(now())
-  updated_at         DateTime        @updatedAt
-  archived_at        DateTime?
-  deleted_at         DateTime?
+  current_game_time   String?
+  dm_notes            String?
+  schema_version      String          @default("0.1.0")
+  created_at          DateTime        @default(now())
+  updated_at          DateTime        @updatedAt
+  archived_at         DateTime?
+  deleted_at          DateTime?
 
-  // Relations
-  sessions                Session[]
-  characters              Character[]
-  npcs                    Npc[]
-  locations               Location[]
-  quests                  Quest[]
-  diceRolls               DiceRoll[]
-  campaignLogs            CampaignLog[]
-  aiDrafts                AiDraft[]
-  combats                 Combat[]
-  encounterCreatures      EncounterCreature[]
-  ruleEntries             RuleEntry[]
-  stateChangeCandidates   StateChangeCandidate[]
-  rewards                 Reward[]
+  sessions              Session[]
+  characters            Character[]
+  npcs                  Npc[]
+  locations             Location[]
+  quests                Quest[]
+  diceRolls             DiceRoll[]
+  campaignLogs          CampaignLog[]
+  aiDrafts              AiDraft[]
+  combats               Combat[]
+  encounterCreatures    EncounterCreature[]
+  ruleEntries           RuleEntry[]
+  stateChangeCandidates StateChangeCandidate[]
+  rewards               Reward[]
+  backups               Backup[]
 
   @@index([status, updated_at])
   @@index([ruleset_id])
@@ -259,9 +280,9 @@ model Campaign {
 
 model Session {
   id                  String        @id @default(cuid())
-  campaign_id          String
-  title               String        @default("未命名 Session")
-  session_index        Int
+  campaign_id         String
+  title               String
+  session_index       Int
   status              SessionStatus @default(planned)
   started_at          DateTime?
   ended_at            DateTime?
@@ -274,7 +295,6 @@ model Session {
   archived_at         DateTime?
   deleted_at          DateTime?
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, status, session_index])
@@ -283,36 +303,35 @@ model Session {
 }
 
 model Character {
-  id                  String          @id @default(cuid())
+  id                   String          @id @default(cuid())
   campaign_id          String
-  ruleset_id          String          @default("DND_5E_2014_BASE")
-  source_type         SourceType      @default(manual)
-  source_reference    String?
-  name                String
-  player_name         String?
-  race_or_species     String?
-  class_name          String?
-  subclass_name       String?
-  level               Int             @default(1)
-  background          String?
-  alignment           String?
-  status              CharacterStatus @default(active)
-  inventory_text      String?
-  spells_text         String?
-  feature_notes       String?
+  ruleset_id           String          @default("DND_5E_2014_BASE")
+  source_type          SourceType      @default(manual)
+  source_reference     String?
+  name                 String
+  player_name          String?
+  race_or_species      String?
+  class_name           String?
+  subclass_name        String?
+  level                Int             @default(1)
+  background           String?
+  alignment            String?
+  status               CharacterStatus @default(active)
+  inventory_text       String?
+  spells_text          String?
+  feature_notes        String?
   manual_override_note String?
-  notes               String?
-  schema_version      String          @default("0.1.0")
-  created_at          DateTime        @default(now())
-  updated_at          DateTime        @updatedAt
-  archived_at         DateTime?
-  deleted_at          DateTime?
+  notes                String?
+  schema_version       String          @default("0.1.0")
+  created_at           DateTime        @default(now())
+  updated_at           DateTime        @updatedAt
+  archived_at          DateTime?
+  deleted_at           DateTime?
 
-  // Relations
-  campaign            Campaign                   @relation(fields: [campaign_id], references: [id])
-  characterStats      CharacterStats?
-  skillProficiencies  SkillProficiency[]
-  savingThrowProficiencies SavingThrowProficiency[]
+  campaign                    Campaign                   @relation(fields: [campaign_id], references: [id])
+  stats                       CharacterStats?
+  skillProficiencies          SkillProficiency[]
+  savingThrowProficiencies    SavingThrowProficiency[]
 
   @@index([campaign_id, name, status])
   @@index([class_name, level])
@@ -321,39 +340,38 @@ model Character {
 }
 
 model CharacterStats {
-  id                 String        @id @default(cuid())
-  campaign_id         String
-  character_id        String        @unique
-  str_score          Int           @default(10)
-  dex_score          Int           @default(10)
-  con_score          Int           @default(10)
-  int_score          Int           @default(10)
-  wis_score          Int           @default(10)
-  cha_score          Int           @default(10)
+  id                 String   @id @default(cuid())
+  campaign_id        String
+  character_id       String   @unique
+  str_score          Int      @default(10)
+  dex_score          Int      @default(10)
+  con_score          Int      @default(10)
+  int_score          Int      @default(10)
+  wis_score          Int      @default(10)
+  cha_score          Int      @default(10)
   str_mod            Int
   dex_mod            Int
   con_mod            Int
   int_mod            Int
   wis_mod            Int
   cha_mod            Int
-  proficiency_bonus  Int           @default(2)
-  armor_class        Int           @default(10)
-  initiative_mod     Int           @default(0)
-  speed              Int           @default(30)
-  max_hp             Int           @default(10)
-  current_hp         Int           @default(10)
-  temporary_hp       Int           @default(0)
+  proficiency_bonus  Int      @default(2)
+  armor_class        Int      @default(10)
+  initiative_mod     Int      @default(0)
+  speed              Int      @default(30)
+  max_hp             Int      @default(10)
+  current_hp         Int      @default(10)
+  temporary_hp       Int      @default(0)
   hit_dice           String?
-  is_dead            Boolean       @default(false)
-  is_stable          Boolean       @default(true)
+  is_dead            Boolean  @default(false)
+  is_stable          Boolean  @default(true)
   conditions         String?
   spell_save_dc      Int?
   spell_attack_bonus Int?
-  schema_version     String        @default("0.1.0")
-  created_at         DateTime      @default(now())
-  updated_at         DateTime      @updatedAt
+  schema_version     String   @default("0.1.0")
+  created_at         DateTime @default(now())
+  updated_at         DateTime @updatedAt
 
-  // Relations
   character Character @relation(fields: [character_id], references: [id])
 
   @@index([campaign_id, character_id])
@@ -362,16 +380,20 @@ model CharacterStats {
 }
 
 model SkillProficiency {
-  id          String @id @default(cuid())
-  campaign_id  String
-  character_id String
-  skill_key   String
-  ability_key String
-  proficient  Boolean @default(false)
-  expertise   Boolean @default(false)
-  bonus       Int     @default(0)
+  id                String  @id @default(cuid())
+  campaign_id       String
+  character_id      String
+  skill_key         String
+  ability_key       String
+  proficiency_state String? // none / proficient / expertise / half_proficiency / custom
+  proficient        Boolean @default(false)
+  expertise         Boolean @default(false)
+  half_proficiency  Boolean @default(false)
+  custom_bonus      Int     @default(0)
+  temporary_bonus   Int     @default(0)
+  bonus             Int     @default(0)
+  source_note       String?
 
-  // Relations
   character Character @relation(fields: [character_id], references: [id])
 
   @@index([campaign_id, character_id, skill_key])
@@ -380,14 +402,16 @@ model SkillProficiency {
 }
 
 model SavingThrowProficiency {
-  id          String  @id @default(cuid())
-  campaign_id  String
-  character_id String
-  ability_key String
-  proficient  Boolean @default(false)
-  bonus       Int     @default(0)
+  id              String  @id @default(cuid())
+  campaign_id     String
+  character_id    String
+  ability_key     String
+  proficient      Boolean @default(false)
+  custom_bonus    Int     @default(0)
+  temporary_bonus Int     @default(0)
+  bonus           Int     @default(0)
+  source_note     String?
 
-  // Relations
   character Character @relation(fields: [character_id], references: [id])
 
   @@index([campaign_id, character_id, ability_key])
@@ -395,41 +419,40 @@ model SavingThrowProficiency {
 }
 
 model DiceRoll {
-  id                  String          @id @default(cuid())
-  campaign_id          String
-  session_id           String?
-  combat_id           String?
+  id                    String         @id @default(cuid())
+  campaign_id           String
+  session_id            String?
+  combat_id             String?
   combat_participant_id String?
-  parent_roll_id      String?
-  dice_expression     String
-  roll_type           DiceRollType
-  advantage_state     AdvantageState  @default(normal)
-  raw_rolls           String          // JSON array
-  selected_roll       Int?
-  dropped_rolls       String?         // JSON array
-  modifier_breakdown  String?         // JSON
-  total               Int
-  ability_key         String?
-  skill_key           String?
-  saving_throw_ability String?
-  damage_type         String?
-  is_critical         Boolean         @default(false)
-  actor_type          String?
-  actor_id            String?
-  target_type         String?
-  target_id           String?
-  dc                  Int?
-  target_ac           Int?
-  reason              String?
-  dm_ruling_result    DmRulingResult?
-  dm_ruling_note      String?
-  dm_ruling_by        String?
-  dm_ruling_at        DateTime?
-  campaign_log_id     String?
-  schema_version      String          @default("0.1.0")
-  created_at          DateTime        @default(now())
+  parent_roll_id        String?
+  dice_expression       String
+  roll_type             RollType
+  advantage_state       AdvantageState @default(normal)
+  raw_rolls             String         // JSON array
+  selected_roll         Int?
+  dropped_rolls         String?        // JSON array
+  modifier_breakdown    String?        // JSON
+  total                 Int
+  ability_key           String?
+  skill_key             String?
+  saving_throw_ability  String?
+  damage_type           String?
+  is_critical           Boolean        @default(false)
+  actor_type            String?
+  actor_id              String?
+  target_type           String?
+  target_id             String?
+  dc                    Int?
+  target_ac             Int?
+  reason                String?
+  dm_ruling_result      DmRulingResult?
+  dm_ruling_note        String?
+  dm_ruling_by          String?
+  dm_ruling_at          DateTime?
+  campaign_log_id       String?
+  schema_version        String         @default("0.1.0")
+  created_at            DateTime       @default(now())
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, session_id, roll_type])
@@ -440,23 +463,22 @@ model DiceRoll {
 }
 
 model CampaignLog {
-  id              String        @id @default(cuid())
+  id               String        @id @default(cuid())
   campaign_id      String
   session_id       String?
-  log_type        LogType
-  content         String
-  related_type    String?
-  related_id      String?
-  related_ids     String?        // JSON array
-  object_snapshot String?        // JSON
-  visibility      LogVisibility @default(dm_only)
-  event_time      DateTime?
+  log_type         LogType
+  title            String?
+  content          String
+  related_type     String?
+  related_id       String?
+  object_snapshot  String?       // JSON
+  visibility       LogVisibility @default(dm_only)
+  event_time       DateTime?
   revision_history String?       // JSON array
-  schema_version  String        @default("0.1.0")
-  created_at      DateTime      @default(now())
-  updated_at      DateTime      @updatedAt
+  schema_version   String        @default("0.1.0")
+  created_at       DateTime      @default(now())
+  updated_at       DateTime      @updatedAt
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, session_id, log_type])
@@ -466,27 +488,36 @@ model CampaignLog {
 }
 
 model AiDraft {
-  id              String       @id @default(cuid())
-  campaign_id      String
-  session_id       String?
-  draft_type      DraftType
-  draft_status    DraftStatus  @default(drafting)
-  prompt_template String?
-  context_snapshot String?      // JSON
-  raw_output      String?
-  validated_output String?      // JSON
-  validation_error String?
-  target_type     String?
-  target_id       String?
-  dm_secret_flag  Boolean      @default(false)
-  notes           String?
-  schema_version  String       @default("0.1.0")
-  created_at      DateTime     @default(now())
-  updated_at      DateTime     @updatedAt
-  confirmed_at    DateTime?
-  rejected_at     DateTime?
+  id                   String       @id @default(cuid())
+  campaign_id          String
+  session_id           String?
+  draft_type           DraftType
+  draft_status         DraftStatus  @default(draft)
+  input_prompt         String?
+  context_snapshot     String?      // JSON
+  generated_content    String?
+  edited_content       String?
+  confirmed_content    String?
+  raw_output           String?
+  validated_output     String?      // JSON
+  validation_error     String?
+  target_module        String?
+  target_type          String?
+  target_id            String?
+  related_log_ids      String?      // JSON array
+  source_rule_entry_ids String?     // JSON array
+  verification_status  String?
+  rejection_reason     String?
+  confirmed_by         String?
+  dm_secret_flag       Boolean      @default(false)
+  notes                String?
+  schema_version       String       @default("0.1.0")
+  created_at           DateTime     @default(now())
+  updated_at           DateTime     @updatedAt
+  confirmed_at         DateTime?
+  rejected_at          DateTime?
+  archived_at          DateTime?
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, session_id, draft_type, draft_status])
@@ -496,46 +527,47 @@ model AiDraft {
 }
 
 model Backup {
-  id             String       @id @default(cuid())
-  campaign_id     String?
-  backup_type    BackupType   @default(manual)
-  db_path        String
-  file_path      String
-  checksum       String?
-  checksum_algorithm String?  @default("sha256")
-  file_size_bytes Int?
-  status         BackupStatus @default(pending)
-  reason         String?
-  schema_version String       @default("0.1.0")
-  created_at     DateTime     @default(now())
-  completed_at   DateTime?
+  id                 String       @id @default(cuid())
+  campaign_id        String?
+  backup_type        BackupType   @default(manual)
+  db_path            String
+  file_path          String
+  checksum           String?
+  checksum_algorithm String?      @default("sha256")
+  file_size_bytes    Int?
+  status             BackupStatus @default(pending)
+  reason             String?
+  schema_version     String       @default("0.1.0")
+  created_at         DateTime     @default(now())
+  completed_at       DateTime?
+
+  campaign Campaign? @relation(fields: [campaign_id], references: [id])
 
   @@index([backup_type, created_at])
   @@index([status])
   @@map("backups")
 }
 
-// ===== P1 Tables =====
+// ============ P1 Tables ============
 
 model Npc {
-  id                String          @id @default(cuid())
-  campaign_id        String
+  id                String         @id @default(cuid())
+  campaign_id       String
   name              String
   npc_type          String?
   identity          String?
   location_id       String?
-  attitude          NpcAttitude     @default(unknown)
-  alive_status      NpcAliveStatus  @default(alive)
+  attitude          NpcAttitude    @default(unknown)
+  alive_status      NpcAliveStatus @default(alive)
   player_known_info String?
   dm_secret         String?
   notes             String?
-  schema_version    String          @default("0.1.0")
-  created_at        DateTime        @default(now())
-  updated_at        DateTime        @updatedAt
+  schema_version    String         @default("0.1.0")
+  created_at        DateTime       @default(now())
+  updated_at        DateTime       @updatedAt
   archived_at       DateTime?
   deleted_at        DateTime?
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, name, location_id])
@@ -545,25 +577,24 @@ model Npc {
 }
 
 model Location {
-  id                String         @id @default(cuid())
-  campaign_id        String
-  name              String
-  location_type     String?
-  parent_location_id String?
-  description       String?
-  current_status    LocationStatus @default(active)
-  danger_level      String?
-  is_known_to_players Boolean      @default(true)
-  notes             String?
-  schema_version    String         @default("0.1.0")
-  created_at        DateTime       @default(now())
-  updated_at        DateTime       @updatedAt
-  archived_at       DateTime?
-  deleted_at        DateTime?
+  id                  String         @id @default(cuid())
+  campaign_id         String
+  name                String
+  location_type       String?
+  parent_location_id  String?
+  description         String?
+  current_status      LocationStatus @default(normal)
+  danger_level        String?
+  is_known_to_players Boolean        @default(true)
+  notes               String?
+  schema_version      String         @default("0.1.0")
+  created_at          DateTime       @default(now())
+  updated_at          DateTime       @updatedAt
+  archived_at         DateTime?
+  deleted_at          DateTime?
 
-  // Relations
-  campaign      Campaign  @relation(fields: [campaign_id], references: [id])
-  parentLocation Location? @relation("LocationHierarchy", fields: [parent_location_id], references: [id])
+  campaign       Campaign   @relation(fields: [campaign_id], references: [id])
+  parentLocation Location?  @relation("LocationHierarchy", fields: [parent_location_id], references: [id])
   childLocations Location[] @relation("LocationHierarchy")
 
   @@index([campaign_id, name, parent_location_id])
@@ -573,22 +604,21 @@ model Location {
 }
 
 model Quest {
-  id              String      @id @default(cuid())
-  campaign_id      String
-  title           String
-  quest_status    QuestStatus @default(active)
-  objective_text  String?
-  giver_npc_id    String?
-  location_id     String?
-  reward_text     String?
-  notes           String?
-  schema_version  String      @default("0.1.0")
-  created_at      DateTime    @default(now())
-  updated_at      DateTime    @updatedAt
-  archived_at     DateTime?
-  deleted_at      DateTime?
+  id             String      @id @default(cuid())
+  campaign_id    String
+  title          String
+  quest_status   QuestStatus @default(not_started)
+  objective_text String?
+  giver_npc_id   String?
+  location_id    String?
+  reward_text    String?
+  notes          String?
+  schema_version String      @default("0.1.0")
+  created_at     DateTime    @default(now())
+  updated_at     DateTime    @updatedAt
+  archived_at    DateTime?
+  deleted_at     DateTime?
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, quest_status])
@@ -598,23 +628,22 @@ model Quest {
 }
 
 model Combat {
-  id              String        @id @default(cuid())
-  campaign_id      String
-  session_id       String?
-  title           String?
-  status          CombatStatus  @default(active)
-  current_round   Int           @default(1)
-  current_turn_index Int        @default(0)
-  started_at      DateTime?
-  ended_at        DateTime?
-  notes           String?
-  schema_version  String        @default("0.1.0")
-  created_at      DateTime      @default(now())
-  updated_at      DateTime      @updatedAt
+  id                 String        @id @default(cuid())
+  campaign_id        String
+  session_id         String?
+  title              String?
+  status             CombatStatus  @default(active)
+  current_round      Int           @default(1)
+  current_turn_index Int           @default(0)
+  started_at         DateTime?
+  ended_at           DateTime?
+  notes              String?
+  schema_version     String        @default("0.1.0")
+  created_at         DateTime      @default(now())
+  updated_at         DateTime      @updatedAt
 
-  // Relations
-  campaign        Campaign           @relation(fields: [campaign_id], references: [id])
-  participants    CombatParticipant[]
+  campaign     Campaign            @relation(fields: [campaign_id], references: [id])
+  participants CombatParticipant[]
 
   @@index([campaign_id, session_id, status])
   @@index([started_at, ended_at])
@@ -622,29 +651,28 @@ model Combat {
 }
 
 model CombatParticipant {
-  id                  String          @id @default(cuid())
-  combat_id           String
-  participant_type    ParticipantType
-  character_id        String?
-  npc_id              String?
+  id                   String          @id @default(cuid())
+  combat_id            String
+  participant_type     ParticipantType
+  character_id         String?
+  npc_id               String?
   encounter_creature_id String?
-  display_name        String
-  initiative_total    Int?
-  initiative_bonus    Int             @default(0)
-  armor_class         Int             @default(10)
-  max_hp              Int             @default(10)
-  current_hp          Int             @default(10)
-  temporary_hp        Int             @default(0)
-  is_dead             Boolean         @default(false)
-  is_defeated         Boolean         @default(false)
-  conditions          String?         // JSON array or text
-  turn_order          Int?
-  notes               String?
-  schema_version      String          @default("0.1.0")
-  created_at          DateTime        @default(now())
-  updated_at          DateTime        @updatedAt
+  display_name         String
+  initiative_total     Int?
+  initiative_bonus     Int             @default(0)
+  armor_class          Int             @default(10)
+  max_hp               Int             @default(10)
+  current_hp           Int             @default(10)
+  temporary_hp         Int             @default(0)
+  is_dead              Boolean         @default(false)
+  is_defeated          Boolean         @default(false)
+  conditions           String?
+  turn_order           Int?
+  notes                String?
+  schema_version       String          @default("0.1.0")
+  created_at           DateTime        @default(now())
+  updated_at           DateTime        @updatedAt
 
-  // Relations
   combat Combat @relation(fields: [combat_id], references: [id])
 
   @@index([combat_id, participant_type])
@@ -654,26 +682,27 @@ model CombatParticipant {
 }
 
 model EncounterCreature {
-  id                String       @id @default(cuid())
-  campaign_id        String
-  session_id         String?
+  id                String            @id @default(cuid())
+  campaign_id       String
+  session_id        String?
   name              String
-  armor_class       Int          @default(10)
-  max_hp            Int          @default(10)
-  current_hp        Int          @default(10)
-  temporary_hp      Int          @default(0)
+  armor_class       Int               @default(10)
+  max_hp            Int               @default(10)
+  current_hp        Int               @default(10)
+  temporary_hp      Int               @default(0)
   attack_bonus      Int?
   damage_expression String?
   damage_type       String?
-  faction           String?
+  condition_notes   String?
+  source_note       String?
+  faction           ParticipantFaction?
   notes             String?
-  schema_version    String       @default("0.1.0")
-  created_at        DateTime     @default(now())
-  updated_at        DateTime     @updatedAt
+  schema_version    String            @default("0.1.0")
+  created_at        DateTime          @default(now())
+  updated_at        DateTime          @updatedAt
   archived_at       DateTime?
   deleted_at        DateTime?
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, session_id, name, faction])
@@ -682,22 +711,27 @@ model EncounterCreature {
 }
 
 model RuleEntry {
-  id              String             @id @default(cuid())
-  campaign_id     String?
-  ruleset_id      String?
-  title           String
-  category        String?
-  content         String
-  source_type     RuleSourceType     @default(custom)
-  source_reference String?
-  verified_status RuleVerifiedStatus @default(unverified)
-  notes           String?
-  schema_version  String             @default("0.1.0")
-  created_at      DateTime           @default(now())
-  updated_at      DateTime           @updatedAt
-  archived_at     DateTime?
+  id                   String             @id @default(cuid())
+  campaign_id          String?
+  ruleset_id           String?
+  title                String
+  category             String?
+  content_summary      String?
+  content              String
+  source_type          SourceType         @default(homebrew)
+  source_reference     String?
+  verified_status      RuleVerifiedStatus @default(unverified)
+  requires_dm_judgment Boolean            @default(false)
+  tags                 String?            // JSON array 或逗号分隔文本
+  created_from         String?
+  created_by           String?
+  notes                String?
+  schema_version       String             @default("0.1.0")
+  created_at           DateTime           @default(now())
+  updated_at           DateTime           @updatedAt
+  archived_at          DateTime?
+  deleted_at           DateTime?
 
-  // Relations
   campaign Campaign? @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, ruleset_id, title])
@@ -707,24 +741,32 @@ model RuleEntry {
 }
 
 model StateChangeCandidate {
-  id              String          @id @default(cuid())
-  campaign_id      String
-  source_draft_id String?
-  source_log_id   String?
-  target_type     String
-  target_id       String?
-  suggested_patch String?          // JSON — the proposed changes
-  status          CandidateStatus @default(pending)
-  reason          String?
-  reviewed_notes  String?
-  schema_version  String          @default("0.1.0")
-  created_at      DateTime        @default(now())
-  updated_at      DateTime        @updatedAt
-  confirmed_at    DateTime?
-  applied_at      DateTime?
-  rejected_at     DateTime?
+  id                 String          @id @default(cuid())
+  campaign_id        String
+  session_id         String?
+  source_draft_id    String?
+  source_log_id      String?
+  target_type        String
+  target_id          String?
+  change_type        String?
+  old_value_snapshot String?         // JSON
+  new_value_candidate String?        // JSON
+  final_value        String?         // JSON
+  suggested_patch    String?         // JSON, 可用于兼容
+  reason             String?
+  rule_entry_id      String?
+  confidence_note    String?
+  status             CandidateStatus @default(pending)
+  confirmed_by       String?
+  reviewed_notes     String?
+  confirmed_at       DateTime?
+  applied_at         DateTime?
+  rejected_at        DateTime?
+  rejected_reason    String?
+  schema_version     String             @default("0.1.0")
+  created_at         DateTime           @default(now())
+  updated_at         DateTime           @updatedAt
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, status, target_type, target_id])
@@ -735,20 +777,19 @@ model StateChangeCandidate {
 
 model Reward {
   id             String       @id @default(cuid())
-  campaign_id     String
-  session_id      String?
+  campaign_id    String
+  session_id     String?
   quest_id       String?
   reward_type    RewardType   @default(other)
   reward_amount  String?
   description    String?
   status         RewardStatus @default(pending)
-  granted_to     String?      // character_id or "party"
+  granted_to     String?
   notes          String?
   schema_version String       @default("0.1.0")
   created_at     DateTime     @default(now())
   updated_at     DateTime     @updatedAt
 
-  // Relations
   campaign Campaign @relation(fields: [campaign_id], references: [id])
 
   @@index([campaign_id, session_id, quest_id])

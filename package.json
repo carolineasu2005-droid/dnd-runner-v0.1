@@ -3,26 +3,21 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "pnpm -F server dev & pnpm -F web dev",
+    "dev": "pnpm dev:server & pnpm dev:web",
     "dev:server": "pnpm -F server dev",
     "dev:web": "pnpm -F web dev",
     "build": "pnpm -F server build && pnpm -F web build",
     "test": "pnpm -F server test",
-    "test:unit": "pnpm -F server test:unit",
-    "test:service": "pnpm -F server test:service",
-    "test:e2e": "pnpm -F web test:e2e",
     "db:generate": "pnpm -F server db:generate",
     "db:migrate": "pnpm -F server db:migrate",
     "db:seed": "pnpm -F server db:seed",
-    "db:studio": "pnpm -F server db:studio",
-    "lint": "pnpm -F server lint && pnpm -F web lint",
-    "typecheck": "pnpm -F server typecheck && pnpm -F web typecheck"
+    "db:studio": "pnpm -F server db:studio"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
-    "@prisma/client": "6.19.3",
-    "prisma": "6.19.3"
+    "@prisma/client": "^6.0.0",
+    "prisma": "^6.0.0"
   }
 }

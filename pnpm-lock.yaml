@@ -9,10 +9,10 @@ importers:
   .:
     devDependencies:
       '@prisma/client':
-        specifier: 6.19.3
+        specifier: ^6.0.0
         version: 6.19.3(prisma@6.19.3(typescript@5.9.3))(typescript@5.9.3)
       prisma:
-        specifier: 6.19.3
+        specifier: ^6.0.0
         version: 6.19.3(typescript@5.9.3)
 
   apps/web:
@@ -23,9 +23,6 @@ importers:
       react-dom:
         specifier: ^19.0.0
         version: 19.2.7(react@19.2.7)
-      zustand:
-        specifier: ^5.0.0
-        version: 5.0.14(@types/react@19.2.16)(react@19.2.7)
     devDependencies:
       '@types/react':
         specifier: ^19.0.0
@@ -60,9 +57,6 @@ importers:
       fastify:
         specifier: ^5.0.0
         version: 5.8.5
-      zod:
-        specifier: ^3.23.0
-        version: 3.25.76
     devDependencies:
       '@types/node':
         specifier: ^20.0.0
@@ -1731,27 +1725,6 @@ packages:
   yallist@3.1.1:
     resolution: {integrity: sha512-a4UGQaWPH59mOXUYnAG2ewncQS4i4F43Tv3JoAM+s2VDAmS9NsK8GpDMLrCHPksFT7h3K6TOoUNn2pb7RoXx4g==}
 
-  zod@3.25.76:
-    resolution: {integrity: sha512-gzUt/qt81nXsFGKIFcC3YnfEAx5NkunCfnDlvuBSSFS02bcXu4Lmea0AFIUwbLWxWPx3d9p8S5QoaujKcNQxcQ==}
-
-  zustand@5.0.14:
-    resolution: {integrity: sha512-/8tAspM5LMPr28b3fwLYrtdj77ECpfZviaP75CMTnwO8ISyaE4GDIG/9rDDYq/cH9D2Xw2A2RXglLInmVBQB/g==}
-    engines: {node: '>=12.20.0'}
-    peerDependencies:
-      '@types/react': '>=18.0.0'
-      immer: '>=9.0.6'
-      react: '>=18.0.0'
-      use-sync-external-store: '>=1.2.0'
-    peerDependenciesMeta:
-      '@types/react':
-        optional: true
-      immer:
-        optional: true
-      react:
-        optional: true
-      use-sync-external-store:
-        optional: true
-
 snapshots:
 
   '@alloc/quick-lru@5.2.0': {}
@@ -3176,10 +3149,3 @@ snapshots:
       stackback: 0.0.2
 
   yallist@3.1.1: {}
-
-  zod@3.25.76: {}
-
-  zustand@5.0.14(@types/react@19.2.16)(react@19.2.7):
-    optionalDependencies:
-      '@types/react': 19.2.16
-      react: 19.2.7

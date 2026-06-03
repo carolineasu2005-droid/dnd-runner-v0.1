@@ -8,117 +8,65 @@ DND跑团程序 V0.1 — A local DND session companion console. Single-user, loc
 
 ## Tech Stack
 
-- **Frontend**: React + Vite + TypeScript + Tailwind CSS + Zustand
+- **Frontend**: React + Vite + TypeScript + Tailwind CSS
 - **Backend**: Node.js + Fastify + TypeScript
-- **Database**: SQLite via Prisma ORM
-- **AI**: aiService + promptTemplateRegistry + aiValidationService (isolated from formal data)
+- **Database**: SQLite via Prisma ORM (Phase 1+)
 - **Package Manager**: pnpm workspace
-- **Testing**: Vitest (+ light-my-request for API tests, Playwright for E2E)
+- **Testing**: Vitest
 
-## Key Commands
+## Commands
 
 ```bash
-pnpm install              # Install all workspace dependencies
-pnpm dev:server           # Start API dev at :3001
-pnpm dev:web              # Start web dev at :5173
-pnpm test                 # Run all tests (Vitest)
-pnpm test:unit            # Unit tests only
-pnpm test:service         # Service layer tests
-pnpm test:ai-mock         # AI mock tests
-pnpm db:generate          # Generate Prisma Client
-pnpm db:migrate           # Run Prisma migrations
-pnpm db:seed              # Seed minimal rules + test campaign data
-pnpm db:studio            # Open Prisma Studio
-pnpm lint                 # TypeScript type-check + lint
-
-# Note: pnpm install needs to be followed by `pnpm -F server db:generate`
-# because Prisma Client generation requires the schema path explicitly.
+pnpm install        # Install all workspace dependencies
+pnpm dev:server     # Start API dev at :3001
+pnpm dev:web        # Start web dev at :5173
+pnpm test           # Run all server tests (Vitest)
 ```
 
-## Architecture
-
-### Monorepo Layout (pnpm workspace)
+## Project Structure
 
 ```
 dnd-runner-v0.1/
-  apps/web/          # React + Vite frontend
-  server/            # Fastify API server
-  prisma/            # Schema, migrations, seed
-  data/              # SQLite DB, exports, backups
-  scripts/           # Dev utility scripts
-  docs/              # Engineering docs + product inputs
+  apps/web/            # React + Vite frontend
+    src/               # Source code
+  server/              # Fastify API server
+    src/
+      routes/          # API route handlers
+      services/        # Business logic
+      ai/              # AI integration
+      db/              # Database client
+      import-export/   # Import/export logic
+      backup/          # Backup logic
+      tests/           # Test files
+  prisma/              # Prisma schema & migrations
+  data/                # SQLite DB, exports, backups
+  docs/                # Documentation
+  scripts/             # Utility scripts
 ```
 
-### Key Architectural Constraints
+## Working Rules
 
-1. **Frontend never touches the database** — all data goes through API routes.
-2. **Frontend never contains core business rules** — display, forms, API calls only.
-3. **Random dice rolls only from `diceService`** — no Math.random() in frontend or AI.
-4. **AI never writes to formal tables** — AI output goes to `ai_drafts` or `state_change_candidates`.
-5. **AI never calls state-mutating services** (e.g. `characterService.patchHp`).
-6. **All state changes must be traceable** — service method + CampaignLog entry.
-7. **Import/restore/bulk-delete must call `backupService` first**.
-8. **All JSON exports include `appVersion`, `schemaVersion`, `exportedAt`**.
+每次完成一个阶段或任务后，必须在 `docs/` 目录下生成对应的交付报告（`.md`），记录已完成内容、未完成内容、修改文件清单、测试结果、风险与问题等。
 
-### Data Flow
+## Status
 
-**Main write path:**
-UI → API routes → Service layer → Prisma → SQLite
+**Current: CC-03 后端基础架构与 Service 骨架 — 已完成**
+- 12 个 service 文件（campaignService / sessionService / diceService 完整实现）
+- 14 组 route 文件（含 health + meta）
+- 统一错误类型（AppError + ErrorCodes）
+- 统一 API 响应格式（success / list / error）
+- 事务辅助函数（withTransaction）
+- 基础验证辅助（requireField / requireNonEmptyString / validateRequiredFields）
+- GET /health（已有）+ GET /api/v1/meta（新增）
+- 38 个测试全部通过
 
-**AI path:**
-UI → Feature service → contextBuilder → aiService → aiValidationService → aiDraftService/stateChangeCandidateService → Richard confirm/edit/reject → normal service writes formal tables → CampaignLog audit
+**Next: CC-04**
 
-### Write Isolation Rules
+## Key Constraints
 
-| Service | Can Write | Cannot Write |
-|---|---|---|
-| campaignService | campaigns, campaign_logs | dice_rolls, ai_drafts |
-| diceService | dice_rolls, campaign_logs | character_stats, npcs, quests |
-| aiDraftService | ai_drafts, campaign_logs | npcs, locations, quests (formal) |
-| stateChangeCandidateService | state_change_candidates, campaign_logs | bypass normal service on apply |
-
-### P0 Tables (Alpha)
-
-campaigns, sessions, characters, character_stats, skill_proficiencies, saving_throw_proficiencies, dice_rolls, campaign_logs, ai_drafts, backups
-
-### P1 Tables (Beta)
-
-npcs, locations, quests, combats, combat_participants, encounter_creatures, rule_entries, state_change_candidates, rewards
-
-### P2 Tables (Deferred)
-
-inventory_items, spell_resources, world_state_summaries, rule_collections, favorite_rules, export_records, import_records
-
-### Critical Design Rules
-
-- **Soft delete** for all core objects (`archived_at`/`deleted_at`), no hard deletes.
-- **DiceRoll core fields are immutable** after creation (only `dm_ruling_*` can be added later).
-- **CampaignLog stores object_snapshot** at event time, so logs survive object deletion.
-- **AI output validated via JSON Schema** (`/server/src/ai/schemas/`) before entering pending state.
-- **AI prompts** in `/server/src/ai/prompts/*.md` — centralized, not scattered in services.
-- **DM secret isolation** — `include_dm_secret=false` by default in context building and exports.
-
-## Test Structure
-
-```
-server/src/tests/unit/       # dice parser, ability calc, AI validation
-server/src/tests/service/    # campaign/session/character/dice/log services
-server/src/tests/database/   # Prisma relations, soft delete refs
-server/src/tests/ai-mock/    # AI JSON validation, forbidden field scan
-apps/web/src/tests/e2e/      # Playwright smoke tests
-```
-
-## Release Phases
-
-| Phase | Scope |
-|---|---|
-| Alpha (current) | P0 core loop: Campaign → Session → Character → Dice → Log → AI Draft → JSON Export → Backup → Persist |
-| Beta | Add Combat, EncounterCreature, RuleEntry, AI Summary, StateChangeCandidate, Markdown Export, JSON Import |
-| Final | Hardening: import rollback, backup/restore, DiceRoll immutability, DM secret control, full AI mock tests |
-
-## AI Safety Rules
-
-- AI provider defaults to `mock` in `.env` — manual CRUD, dice, logs, export must work without AI.
-- `aiValidationService` scans for forbidden fields: `direct_write`, `write_to_table`, `apply_now`, `hp auto apply`, `quest auto complete`.
-- RuleEntry no-match → do NOT call AI, return fixed message.
-- Defiance in Phlan original text must never appear in seed data or prompts.
+1. Frontend never touches the database.
+2. Random dice rolls only from diceService.
+3. AI never writes to formal tables.
+4. All state changes must be traceable via CampaignLog.
+5. Import/restore/bulk-delete must call backupService first.
+6. All JSON exports include appVersion, schemaVersion, exportedAt.
