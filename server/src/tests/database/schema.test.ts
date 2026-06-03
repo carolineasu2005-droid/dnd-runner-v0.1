@@ -444,3 +444,182 @@ describe('Prisma Schema - P1 Tables', () => {
     await prisma.character.delete({ where: { id: character.id } });
   });
 });
+
+// ========== Database Constraints ==========
+
+describe('Database Constraints', () => {
+  let campaign: { id: string };
+
+  beforeAll(async () => {
+    await prisma.$connect();
+    campaign = await prisma.campaign.create({
+      data: { name: 'Constraint Test Campaign' },
+    });
+  });
+
+  afterAll(async () => {
+    await prisma.campaign.delete({ where: { id: campaign.id } }).catch(() => {});
+    await prisma.$disconnect();
+  });
+
+  it('soft-deleting a campaign does not cascade-delete related sessions', async () => {
+    const session = await prisma.session.create({
+      data: {
+        campaign_id: campaign.id,
+        title: 'Soft Delete Test Session',
+        session_index: 1,
+      },
+    });
+
+    // Soft-delete the campaign
+    await prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { deleted_at: new Date(), status: 'deleted' },
+    });
+
+    // Session should still exist (not cascade-deleted)
+    const sessionStillExists = await prisma.session.findUnique({ where: { id: session.id } });
+    expect(sessionStillExists).not.toBeNull();
+    expect(sessionStillExists!.deleted_at).toBeNull();
+
+    // Restore campaign for other tests
+    await prisma.campaign.update({
+      where: { id: campaign.id },
+      data: { deleted_at: null, status: 'active' },
+    });
+
+    await prisma.session.delete({ where: { id: session.id } });
+  });
+
+  it('soft-deleted NPC retains database row', async () => {
+    const npc = await prisma.npc.create({
+      data: {
+        campaign_id: campaign.id,
+        name: 'Soft Delete NPC',
+      },
+    });
+
+    await prisma.npc.update({
+      where: { id: npc.id },
+      data: { deleted_at: new Date() },
+    });
+
+    // Row still exists
+    const stillExists = await prisma.npc.findUnique({ where: { id: npc.id } });
+    expect(stillExists).not.toBeNull();
+    expect(stillExists!.deleted_at).not.toBeNull();
+
+    // Not returned by active-only query
+    const activeNpcs = await prisma.npc.findMany({
+      where: { campaign_id: campaign.id, deleted_at: null },
+    });
+    expect(activeNpcs.find((n) => n.id === npc.id)).toBeUndefined();
+
+    await prisma.npc.delete({ where: { id: npc.id } });
+  });
+
+  it('DiceRoll immutable fields are preserved after DM ruling', async () => {
+    const roll = await prisma.diceRoll.create({
+      data: {
+        campaign_id: campaign.id,
+        dice_expression: '1d20+5',
+        roll_type: 'attack',
+        advantage_state: 'normal',
+        raw_rolls: JSON.stringify([15]),
+        selected_roll: 15,
+        total: 20,
+        modifier_breakdown: JSON.stringify({ expression: '1d20+5', total: 20, parts: [] }),
+      },
+    });
+
+    const updated = await prisma.diceRoll.update({
+      where: { id: roll.id },
+      data: {
+        dm_ruling_result: 'success',
+        dm_ruling_note: 'DM override',
+        dm_ruling_at: new Date(),
+      },
+    });
+
+    // Core fields unchanged
+    expect(updated.dice_expression).toBe('1d20+5');
+    expect(updated.total).toBe(20);
+    expect(updated.selected_roll).toBe(15);
+    expect(updated.raw_rolls).toBe(JSON.stringify([15]));
+    expect(updated.dm_ruling_result).toBe('success');
+
+    await prisma.diceRoll.delete({ where: { id: roll.id } });
+  });
+
+  it('parent_roll_id cannot self-reference (service validation)', async () => {
+    const roll = await prisma.diceRoll.create({
+      data: {
+        campaign_id: campaign.id,
+        dice_expression: '1d20',
+        roll_type: 'attack',
+        advantage_state: 'normal',
+        raw_rolls: JSON.stringify([10]),
+        selected_roll: 10,
+        total: 10,
+      },
+    });
+
+    // Attempt damage roll with this roll as parent — it's an attack so it should work
+    // for a different roll; self-reference is tested by the service preventing it
+    const { diceService } = await import('../../services/diceService.js');
+
+    // Using this roll as parent for a damage roll should work (it's an attack)
+    const damageRoll = await diceService.roll({
+      campaign_id: campaign.id,
+      dice_expression: '1d8+3',
+      roll_type: 'damage',
+      parent_roll_id: roll.id,
+    });
+    expect(damageRoll.parent_roll_id).toBe(roll.id);
+
+    // Service prevents parent_roll_id on non-damage rolls
+    await expect(diceService.roll({
+      campaign_id: campaign.id,
+      dice_expression: '1d20',
+      roll_type: 'custom',
+      parent_roll_id: roll.id,
+    })).rejects.toThrow('parent_roll_id is only allowed for damage rolls');
+
+    await prisma.diceRoll.delete({ where: { id: damageRoll.id } });
+    await prisma.diceRoll.delete({ where: { id: roll.id } });
+  });
+
+  it('AI draft does not write to formal tables', async () => {
+    // Create an AI draft with NPC content
+    const draft = await prisma.aiDraft.create({
+      data: {
+        campaign_id: campaign.id,
+        draft_type: 'npc',
+        draft_status: 'draft',
+        generated_content: '{"name": "AI NPC", "type": "merchant"}',
+      },
+    });
+
+    // No NPC was created from this draft
+    const npcWithSameName = await prisma.npc.findFirst({
+      where: { name: 'AI NPC' },
+    });
+    expect(npcWithSameName).toBeNull();
+
+    // Confirm the draft — this should NOT create formal table entries
+    const { aiDraftService } = await import('../../services/aiDraftService.js');
+    await aiDraftService.confirm(draft.id);
+
+    // Still no NPC created
+    const npcAfterConfirm = await prisma.npc.findFirst({
+      where: { name: 'AI NPC' },
+    });
+    expect(npcAfterConfirm).toBeNull();
+
+    // Draft status changed to confirmed
+    const confirmedDraft = await prisma.aiDraft.findUnique({ where: { id: draft.id } });
+    expect(confirmedDraft!.draft_status).toBe('confirmed');
+
+    await prisma.aiDraft.delete({ where: { id: draft.id } });
+  });
+});

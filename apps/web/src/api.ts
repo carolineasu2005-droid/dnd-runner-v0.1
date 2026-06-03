@@ -1,6 +1,7 @@
 import type {
   ApiSuccessResponse, ApiListResponse,
   Campaign, Session, Character, NPC, Location, Quest, DiceRoll, CampaignLog,
+  AiDraft, RuleEntry, RuleQueryResult, Backup,
 } from './types';
 
 type ApiResponse<T> = ApiSuccessResponse<T> | ApiListResponse<T> | { ok: false; error: { code: string; message: string } };
@@ -8,18 +9,24 @@ type ApiResponse<T> = ApiSuccessResponse<T> | ApiListResponse<T> | { ok: false; 
 const BASE = '';
 
 async function request<T>(url: string, options?: RequestInit): Promise<T> {
+  const { body, ...rest } = options || {};
+  const headers: Record<string, string> = { ...(options?.headers as Record<string, string> || {}) };
+  if (body !== undefined) {
+    headers['content-type'] = 'application/json';
+  }
   const res = await fetch(BASE + url, {
-    headers: { 'content-type': 'application/json', ...options?.headers },
-    ...options,
+    ...rest,
+    headers,
+    ...(body !== undefined ? { body } : {}),
   });
-  const body = await res.json() as ApiResponse<T>;
-  if (!body.ok) {
-    throw new Error((body as { error: { message: string } }).error?.message || 'API error');
+  const json = await res.json() as ApiResponse<T>;
+  if (!json.ok) {
+    throw new Error((json as { error: { message: string } }).error?.message || 'API error');
   }
-  if ('meta' in body) {
-    return (body as ApiListResponse<T>).data as unknown as T;
+  if ('meta' in json) {
+    return (json as ApiListResponse<T>).data as unknown as T;
   }
-  return (body as ApiSuccessResponse<T>).data;
+  return (json as ApiSuccessResponse<T>).data;
 }
 
 // Campaign
@@ -136,4 +143,55 @@ export const api = {
 
   updateCampaignLog: (id: string, data: Record<string, unknown>) =>
     request<CampaignLog>(`/api/v1/campaign-logs/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+
+  // AI Drafts
+  listAiDrafts: (campaignId: string) =>
+    request<AiDraft[]>(`/api/v1/campaigns/${campaignId}/ai-drafts`),
+
+  createMockAiDraft: (campaignId: string, data: Record<string, unknown>) =>
+    request<AiDraft>(`/api/v1/campaigns/${campaignId}/ai-drafts/mock`, { method: 'POST', body: JSON.stringify(data) }),
+
+  getAiDraft: (id: string) =>
+    request<AiDraft>(`/api/v1/ai-drafts/${id}`),
+
+  updateAiDraft: (id: string, data: Record<string, unknown>) =>
+    request<AiDraft>(`/api/v1/ai-drafts/${id}`, { method: 'PATCH', body: JSON.stringify(data) }),
+
+  confirmAiDraft: (id: string) =>
+    request<AiDraft>(`/api/v1/ai-drafts/${id}/confirm`, { method: 'POST' }),
+
+  rejectAiDraft: (id: string, reason?: string) =>
+    request<AiDraft>(`/api/v1/ai-drafts/${id}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+
+  archiveAiDraft: (id: string) =>
+    request<AiDraft>(`/api/v1/ai-drafts/${id}/archive`, { method: 'POST' }),
+
+  // Rule Entries
+  queryRuleEntries: (keyword: string, campaignId?: string) => {
+    const params = new URLSearchParams({ keyword });
+    if (campaignId) params.set('campaignId', campaignId);
+    return request<RuleQueryResult>(`/api/v1/rule-entries/query?${params}`);
+  },
+
+  listRuleEntries: (campaignId?: string) => {
+    const url = campaignId ? `/api/v1/campaigns/${campaignId}/rule-entries` : '/api/v1/rule-entries';
+    return request<RuleEntry[]>(url);
+  },
+
+  getRuleEntry: (id: string) =>
+    request<RuleEntry>(`/api/v1/rule-entries/${id}`),
+
+  // Export
+  exportCampaignJson: (campaignId: string) =>
+    request<{ filePath: string; fileName: string }>(`/api/v1/campaigns/${campaignId}/export-json`),
+
+  listExports: () =>
+    request<{ fileName: string; filePath: string; size: number; createdAt: string }[]>('/api/v1/exports'),
+
+  // Backups
+  createBackup: (campaignId?: string, reason?: string) =>
+    request<Backup>('/api/v1/backups', { method: 'POST', body: JSON.stringify({ campaignId, reason }) }),
+
+  listBackups: (page = 1) =>
+    request<Backup[]>(`/api/v1/backups?page=${page}`),
 };

@@ -40,4 +40,20 @@ export function ruleEntryRoutes(app: FastifyInstance) {
       );
     },
   );
+
+  // GET /api/v1/rule-entries/query?keyword=xxx&campaignId=xxx
+  app.get('/api/v1/rule-entries/query', async (request, reply) => {
+    const { keyword, campaignId } = request.query as { keyword?: string; campaignId?: string };
+    return withErrorHandling(reply, async () => {
+      if (!keyword || keyword.trim().length === 0) {
+        return success({
+          matched: false,
+          message: '请输入搜索关键词。',
+          entries: [],
+        });
+      }
+      const result = await ruleEntryService.query(keyword.trim(), campaignId);
+      return success(result);
+    });
+  });
 }

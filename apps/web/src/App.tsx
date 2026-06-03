@@ -6,6 +6,7 @@ import { PartyCharactersPage } from './pages/PartyCharactersPage';
 import { WorldDatabasePage } from './pages/WorldDatabasePage';
 import { DiceChecksPage } from './pages/DiceChecksPage';
 import { LogsReviewPage } from './pages/LogsReviewPage';
+import { RulesAiDraftsPage } from './pages/RulesAiDraftsPage';
 
 type View =
   | { page: 'campaigns' }
@@ -13,7 +14,8 @@ type View =
   | { page: 'characters'; campaign: Campaign }
   | { page: 'world'; campaign: Campaign }
   | { page: 'dice'; campaign: Campaign }
-  | { page: 'logs'; campaign: Campaign };
+  | { page: 'logs'; campaign: Campaign }
+  | { page: 'rules-ai'; campaign: Campaign };
 
 export function App() {
   const [view, setView] = useState<View>({ page: 'campaigns' });
@@ -53,6 +55,13 @@ export function App() {
     case 'logs':
       return (
         <LogsReviewPage
+          campaign={view.campaign}
+          onBack={() => setView({ page: 'dashboard', campaign: view.campaign })}
+        />
+      );
+    case 'rules-ai':
+      return (
+        <RulesAiDraftsPage
           campaign={view.campaign}
           onBack={() => setView({ page: 'dashboard', campaign: view.campaign })}
         />

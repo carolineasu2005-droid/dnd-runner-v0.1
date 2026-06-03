@@ -27,8 +27,9 @@ export function backupRoutes(app: FastifyInstance) {
 
   // POST /api/v1/backups
   app.post('/api/v1/backups', async (request, reply) => {
+    const body = (request.body || {}) as { campaignId?: string; reason?: string };
     return withErrorHandling(reply, async () =>
-      success(await backupService.createBackup()),
+      success(await backupService.createBackup(body.campaignId, body.reason)),
     );
   });
 }

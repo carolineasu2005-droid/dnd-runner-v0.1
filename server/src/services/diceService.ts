@@ -1,5 +1,8 @@
 import { prisma } from '../db/prismaClient.js';
 import { validationError, notFound } from '../lib/errors.js';
+import { withTransaction } from '../lib/transaction.js';
+import type { TxClient } from '../lib/transaction.js';
+import { campaignLogService } from './campaignLogService.js';
 
 // ---------- Types ----------
 
@@ -8,6 +11,19 @@ const VALID_ROLL_TYPES = [
   'custom', 'ability_check', 'skill_check', 'saving_throw',
   'initiative', 'attack', 'damage',
 ] as const;
+
+const VALID_ADVANTAGE_STATES = ['normal', 'advantage', 'disadvantage'] as const;
+
+// DmRulingResult enum from Prisma schema
+const VALID_DM_RULING_RESULTS = [
+  'success', 'failure', 'partial_success', 'success_with_cost',
+  'delayed_success', 'new_risk', 'invalid', 'requires_followup_check',
+  'custom_ruling', 'no_roll_needed', 'impossible', 'information_only',
+  'hit', 'miss', 'critical', 'fumble', 'override', 'unknown',
+] as const;
+
+const MAX_EXPRESSION_LENGTH = 50;
+const MAX_MODIFIER_ABS = 9999;
 
 export interface RollInput {
   campaign_id: string;
@@ -43,7 +59,13 @@ interface ParsedDice {
 }
 
 function parseDiceExpression(expr: string): ParsedDice {
+  if (!expr || expr.trim().length === 0) {
+    validationError('Dice expression cannot be empty.');
+  }
   const trimmed = expr.trim().toLowerCase();
+  if (trimmed.length > MAX_EXPRESSION_LENGTH) {
+    validationError(`Dice expression too long (max ${MAX_EXPRESSION_LENGTH} characters).`);
+  }
   const match = trimmed.match(/^(\d*)d(\d+)([+-]\d+)?$/);
   if (!match) {
     validationError(`Invalid dice expression: "${expr}". Expected format like "1d20", "2d6+3".`);
@@ -51,6 +73,10 @@ function parseDiceExpression(expr: string): ParsedDice {
   const count = match[1] === '' ? 1 : parseInt(match[1], 10);
   const sides = parseInt(match[2], 10);
   const modifier = match[3] ? parseInt(match[3], 10) : 0;
+
+  if (Math.abs(modifier) > MAX_MODIFIER_ABS) {
+    validationError(`Modifier must be between -${MAX_MODIFIER_ABS} and +${MAX_MODIFIER_ABS}.`);
+  }
 
   if (!(VALID_SIDES as readonly number[]).includes(sides)) {
     validationError(`Unsupported dice: d${sides}. Supported: d4, d6, d8, d10, d12, d20, d100.`);
@@ -62,8 +88,21 @@ function parseDiceExpression(expr: string): ParsedDice {
   return { count, sides, modifier, expression: trimmed };
 }
 
+// RNG strategy — injectable for tests
+export type RngFn = (sides: number) => number;
+
+let currentRng: RngFn = (sides: number) => Math.floor(Math.random() * sides) + 1;
+
+export function __setRng(fn: RngFn): void {
+  currentRng = fn;
+}
+
+export function __resetRng(): void {
+  currentRng = (sides: number) => Math.floor(Math.random() * sides) + 1;
+}
+
 function rollDie(sides: number): number {
-  return Math.floor(Math.random() * sides) + 1;
+  return currentRng(sides);
 }
 
 interface RollResult {
@@ -83,6 +122,9 @@ function executeRoll(parsed: ParsedDice, advantageState: 'normal' | 'advantage' 
   let droppedRolls: number[];
 
   // Advantage/disadvantage only applies to single d20
+  if (advantageState !== 'normal' && !(count === 1 && sides === 20)) {
+    validationError('Advantage/disadvantage is only supported for single d20 rolls (e.g., "1d20", "1d20+5").');
+  }
   if (count === 1 && sides === 20 && advantageState !== 'normal') {
     const roll1 = rollDie(sides);
     const roll2 = rollDie(sides);
@@ -133,6 +175,31 @@ function executeRoll(parsed: ParsedDice, advantageState: 'normal' | 'advantage' 
   };
 }
 
+// ---------- Validation Helpers ----------
+
+function validateAdvantageState(state: unknown): 'normal' | 'advantage' | 'disadvantage' {
+  if (state === undefined || state === null) return 'normal';
+  if (!(VALID_ADVANTAGE_STATES as readonly string[]).includes(state as string)) {
+    validationError(`Invalid advantage_state: "${state}". Must be "normal", "advantage", or "disadvantage".`);
+  }
+  return state as 'normal' | 'advantage' | 'disadvantage';
+}
+
+function validateDmRulingResult(result: unknown): string | null {
+  if (result === undefined || result === null || result === '') return null;
+  if (!(VALID_DM_RULING_RESULTS as readonly string[]).includes(result as string)) {
+    const validList = VALID_DM_RULING_RESULTS.join(', ');
+    validationError(`Invalid dm_ruling_result: "${result}". Valid values: ${validList}.`);
+  }
+  return result as string;
+}
+
+function validateDmRulingInput(input: { dm_ruling_result?: string; dm_ruling_note?: string }): void {
+  if ((!input.dm_ruling_result || input.dm_ruling_result === '') && (!input.dm_ruling_note || input.dm_ruling_note === '')) {
+    validationError('DM ruling requires at least dm_ruling_result or dm_ruling_note.');
+  }
+}
+
 // ---------- Service ----------
 
 export const diceService = {
@@ -146,59 +213,66 @@ export const diceService = {
       validationError(`Invalid roll_type: "${input.roll_type}". Valid: ${VALID_ROLL_TYPES.join(', ')}`);
     }
 
-    // parent_roll_id cannot point to self — checked later via DB lookup
     const parsed = parseDiceExpression(input.dice_expression);
 
-    // Resolve advantage state: if both adv and disadv are somehow present, normalize
-    // (single field, so frontend sends resolved state, but handle edge case)
-    let advantageState = input.advantage_state || 'normal';
+    // Validate advantage_state
+    const advantageState = validateAdvantageState(input.advantage_state);
 
-    // Validate parent_roll_id
+    // Validate parent_roll_id: only damage rolls can have a parent
     if (input.parent_roll_id) {
+      if (input.roll_type !== 'damage') {
+        validationError('parent_roll_id is only allowed for damage rolls.');
+      }
       const parent = await prisma.diceRoll.findUnique({ where: { id: input.parent_roll_id } });
       if (!parent) {
         notFound(`Parent dice roll '${input.parent_roll_id}' not found.`);
       }
-      if (parent && input.roll_type === 'damage' && parent.roll_type !== 'attack') {
+      // parent must be an attack roll
+      if (parent.roll_type !== 'attack') {
         validationError('A damage roll can only have a parent_roll_id pointing to an attack roll.');
+      }
+      // parent must belong to the same campaign
+      if (parent.campaign_id !== input.campaign_id) {
+        validationError('parent_roll_id must belong to the same campaign.');
       }
     }
 
     const result = executeRoll(parsed, advantageState);
 
-    const diceRoll = await prisma.diceRoll.create({
-      data: {
-        campaign_id: input.campaign_id,
-        session_id: input.session_id || null,
-        dice_expression: input.dice_expression,
-        roll_type: (input.roll_type as never) || 'custom',
-        advantage_state: advantageState as never,
-        raw_rolls: JSON.stringify(result.rawRolls),
-        selected_roll: result.selectedRoll,
-        dropped_rolls: result.droppedRolls.length > 0 ? JSON.stringify(result.droppedRolls) : null,
-        modifier_breakdown: JSON.stringify(result.modifierBreakdown),
-        total: result.total,
-        ability_key: input.ability_key || null,
-        skill_key: input.skill_key || null,
-        saving_throw_ability: input.saving_throw_ability || null,
-        damage_type: input.damage_type || null,
-        is_critical: result.isCritical,
-        parent_roll_id: input.parent_roll_id || null,
-        actor_type: input.actor_type || null,
-        actor_id: input.actor_id || null,
-        target_type: input.target_type || null,
-        target_id: input.target_id || null,
-        dc: input.dc || null,
-        target_ac: input.target_ac || null,
-        reason: input.reason || null,
-      },
-    });
+    // Use transaction to ensure DiceRoll + CampaignLog are atomic
+    return withTransaction(async (tx: TxClient) => {
+      const diceRoll = await tx.diceRoll.create({
+        data: {
+          campaign_id: input.campaign_id,
+          session_id: input.session_id ?? null,
+          dice_expression: input.dice_expression,
+          roll_type: (input.roll_type as never) || 'custom',
+          advantage_state: advantageState as never,
+          raw_rolls: JSON.stringify(result.rawRolls),
+          selected_roll: result.selectedRoll,
+          dropped_rolls: result.droppedRolls.length > 0 ? JSON.stringify(result.droppedRolls) : null,
+          modifier_breakdown: JSON.stringify(result.modifierBreakdown),
+          total: result.total,
+          ability_key: input.ability_key ?? null,
+          skill_key: input.skill_key ?? null,
+          saving_throw_ability: input.saving_throw_ability ?? null,
+          damage_type: input.damage_type ?? null,
+          is_critical: result.isCritical,
+          parent_roll_id: input.parent_roll_id ?? null,
+          actor_type: input.actor_type ?? null,
+          actor_id: input.actor_id ?? null,
+          target_type: input.target_type ?? null,
+          target_id: input.target_id ?? null,
+          dc: input.dc ?? null,
+          target_ac: input.target_ac ?? null,
+          reason: input.reason ?? null,
+        },
+      });
 
-    // Auto-create CampaignLog for dice roll
-    await prisma.campaignLog.create({
-      data: {
+      // Auto-create CampaignLog — through campaignLogService (same transaction)
+      await campaignLogService.createWithTx(tx, {
         campaign_id: input.campaign_id,
-        session_id: input.session_id || null,
+        session_id: input.session_id ?? null,
         log_type: 'dice_roll',
         title: `骰子投掷: ${input.dice_expression}`,
         content: formatRollContent(result, input, parsed, advantageState),
@@ -215,15 +289,15 @@ export const diceService = {
         }),
         visibility: 'player_visible',
         event_time: new Date(),
-      },
-    });
+      });
 
-    return {
-      ...diceRoll,
-      raw_rolls: result.rawRolls,
-      dropped_rolls: result.droppedRolls,
-      modifier_breakdown: result.modifierBreakdown,
-    };
+      return {
+        ...diceRoll,
+        raw_rolls: result.rawRolls,
+        dropped_rolls: result.droppedRolls,
+        modifier_breakdown: result.modifierBreakdown,
+      };
+    });
   },
 
   async getById(id: string) {
@@ -258,6 +332,49 @@ export const diceService = {
       prisma.diceRoll.count({ where }),
     ]);
     return { data, total };
+  },
+
+  async applyDmRuling(id: string, input: { dm_ruling_result?: string; dm_ruling_note?: string }) {
+    const roll = await prisma.diceRoll.findUnique({ where: { id } });
+    if (!roll) notFound(`Dice roll '${id}' not found.`);
+
+    // Validate dm_ruling_result against enum
+    const validatedResult = validateDmRulingResult(input.dm_ruling_result);
+    // Validate that at least one field is provided
+    validateDmRulingInput({ dm_ruling_result: validatedResult ?? undefined, dm_ruling_note: input.dm_ruling_note });
+
+    // Use transaction to ensure DiceRoll update + CampaignLog are atomic
+    return withTransaction(async (tx: TxClient) => {
+      const updated = await tx.diceRoll.update({
+        where: { id },
+        data: {
+          dm_ruling_result: validatedResult as never ?? null,
+          dm_ruling_note: input.dm_ruling_note ?? null,
+          dm_ruling_at: new Date(),
+        },
+      });
+
+      // Write CampaignLog through campaignLogService (same transaction)
+      await campaignLogService.createWithTx(tx, {
+        campaign_id: roll.campaign_id,
+        session_id: roll.session_id,
+        log_type: 'dm_ruling',
+        title: `DM 裁定: ${roll.dice_expression}`,
+        content: `DM 裁定结果: ${validatedResult || '未指定'}\n${input.dm_ruling_note ? `备注: ${input.dm_ruling_note}` : ''}`,
+        related_type: 'dice_roll',
+        related_id: id,
+        object_snapshot: JSON.stringify({
+          dm_ruling_result: validatedResult,
+          dm_ruling_note: input.dm_ruling_note,
+          original_total: roll.total,
+          dice_expression: roll.dice_expression,
+        }),
+        visibility: 'player_visible',
+        event_time: new Date(),
+      });
+
+      return updated;
+    });
   },
 
   // DiceRoll immutable fields: raw_rolls, selected_roll, modifier_breakdown, total

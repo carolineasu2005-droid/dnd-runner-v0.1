@@ -60,7 +60,12 @@
       "Bash(cat \"F:/DND/server/vitest.config\"*)",
       "Bash(python -c \"import sys,json; d=json.load\\(sys.stdin\\); print\\(json.dumps\\(d.get\\(''''scripts'''',{}\\), indent=2\\)\\)\")",
       "Bash(npx -w server tsc --noEmit)",
-      "Bash(pnpm -F web build)"
+      "Bash(pnpm -F web build)",
+      "Bash(zip -r CC-05_diceroll_campaignlog_review_package.zip server/src/services/diceService.ts server/src/services/campaignLogService.ts server/src/routes/diceRoutes.ts server/src/routes/campaignLogRoutes.ts server/src/tests/services/diceService.test.ts server/src/tests/services/campaignLogService.test.ts apps/web/src/pages/DiceChecksPage.tsx apps/web/src/pages/LogsReviewPage.tsx apps/web/src/api.ts apps/web/src/types.ts prisma/schema.prisma \"docs/CC-05_DiceRoll_CampaignLog_交付报告.md\" \"docs/CC-05_DiceRoll_CampaignLog_修订补丁_交付报告.md\" \"docs/CC-05_DiceRoll_测试稳定性补丁_交付报告.md\" package.json server/package.json apps/web/package.json .env.example -x \"node_modules/*\" \".git/*\" \"dist/*\" \"build/*\" \"coverage/*\" \"data/*.sqlite\" \".env\")",
+      "Read(//d F:/**)",
+      "Bash(zip -r \"CC-06_ai_draft_ruleentry_review_package.zip\" \"server/src/services/aiDraftService.ts\" \"server/src/services/ruleEntryService.ts\" \"server/src/services/campaignLogService.ts\" \"server/src/routes/aiDraftRoutes.ts\" \"server/src/routes/ruleEntryRoutes.ts\" \"server/src/tests/services/aiDraftService.test.ts\" \"server/src/tests/services/ruleEntryService.test.ts\" \"apps/web/src/pages/RulesAiDraftsPage.tsx\" \"apps/web/src/App.tsx\" \"apps/web/src/api.ts\" \"apps/web/src/types.ts\" \"prisma/schema.prisma\" \"docs/CC-06_AI_Draft_Minimum_RuleEntry_NoMatch_交付报告.md\" \"package.json\" \"server/package.json\" \"apps/web/package.json\" \".env.example\" -x \"node_modules/*\" \".git/*\" \"dist/*\" \"build/*\" \"coverage/*\" \"data/*.sqlite\" \".env\")",
+      "Bash(pnpm -F server test -- src/tests/services/backupService.test.ts)",
+      "Bash(pnpm -F server test)"
     ]
   }
 }

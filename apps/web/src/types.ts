@@ -179,3 +179,61 @@ export type CampaignLog = {
   created_at: string;
   updated_at: string;
 };
+
+export type AiDraft = {
+  id: string;
+  campaign_id: string;
+  session_id: string | null;
+  draft_type: string;
+  draft_status: string;
+  input_prompt: string | null;
+  context_snapshot: string | null;
+  generated_content: string | null;
+  edited_content: string | null;
+  confirmed_content: string | null;
+  raw_output: string | null;
+  validated_output: string | null;
+  target_module: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  rejection_reason: string | null;
+  notes: string | null;
+  created_at: string;
+  updated_at: string;
+  confirmed_at: string | null;
+  rejected_at: string | null;
+  archived_at: string | null;
+};
+
+export type RuleEntry = {
+  id: string;
+  campaign_id: string | null;
+  title: string;
+  category: string | null;
+  content_summary: string | null;
+  content: string;
+  source_type: string;
+  tags: string | null;
+};
+
+export type RuleQueryResult = {
+  matched: boolean;
+  message: string;
+  entries: RuleEntry[];
+};
+
+export type Backup = {
+  id: string;
+  campaign_id: string | null;
+  backup_type: string;
+  db_path: string;
+  file_path: string;
+  checksum: string | null;
+  checksum_algorithm: string | null;
+  file_size_bytes: number | null;
+  status: string;
+  reason: string | null;
+  schema_version: string;
+  created_at: string;
+  completed_at: string | null;
+};

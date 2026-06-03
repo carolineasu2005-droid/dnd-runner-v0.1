@@ -57,4 +57,14 @@ export function diceRoutes(app: FastifyInstance) {
       );
     },
   );
+
+  // POST /api/v1/dice-rolls/:id/dm-ruling
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/dice-rolls/:id/dm-ruling',
+    async (request, reply) => {
+      return withErrorHandling(reply, async () =>
+        success(await diceService.applyDmRuling(request.params.id, request.body as never)),
+      );
+    },
+  );
 }
