@@ -1,0 +1,32 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(pnpm --version)",
+      "Bash(npm --version)",
+      "Read(//usr/local/**)",
+      "Bash(corepack --version)",
+      "Bash(corepack enable:*)",
+      "Bash(npm install:*)",
+      "Bash(pnpm install:*)",
+      "Bash(pnpm approve-builds:*)",
+      "Bash(pnpm -F server db:generate)",
+      "Bash(cp \"F:/DND/.env.example\" \"F:/DND/.env\")",
+      "Bash(DATABASE_URL=\"file:./data/dnd-v0.1.sqlite\" npx --yes prisma generate --schema=./prisma/schema.prisma)",
+      "Bash(pnpm -F server exec prisma --version)",
+      "Bash(DATABASE_URL=\"file:../data/dnd-v0.1.sqlite\" npx --package=prisma@6.19.3 --package=@prisma/client@6.19.3 prisma generate --schema=\"../prisma/schema.prisma\")",
+      "Bash(DATABASE_URL=\"file:../data/dnd-v0.1.sqlite\" ./node_modules/.pnpm/prisma@6.19.3/node_modules/prisma/build/index.js generate --schema=\"../prisma/schema.prisma\")",
+      "Bash(find F:/DND/server/node_modules -name index.js -path *prisma*)",
+      "Bash(find F:/DND/node_modules -name index.js -path *prisma*)",
+      "Bash(DATABASE_URL=\"file:../data/dnd-v0.1.sqlite\" node ../node_modules/.pnpm/prisma@6.19.3/node_modules/prisma/build/index.js generate --schema=\"../prisma/schema.prisma\")",
+      "Bash(DATABASE_URL=\"file:../data/dnd-v0.1.sqlite\" node ../node_modules/.pnpm/prisma@6.19.3_typescript@5.9.3/node_modules/prisma/build/index.js generate --schema=\"../prisma/schema.prisma\")",
+      "Bash(DATABASE_URL=\"file:./data/dnd-v0.1.sqlite\" ./node_modules/.pnpm/prisma@6.19.3_typescript@5.9.3/node_modules/prisma/build/index.js generate --schema=\"./prisma/schema.prisma\")",
+      "Bash(DATABASE_URL=\"file:../data/dnd-v0.1.sqlite\" ../node_modules/.pnpm/prisma@6.19.3_typescript@5.9.3/node_modules/prisma/build/index.js generate --schema=\"../prisma/schema.prisma\" --no-engine)",
+      "Bash(ls \"F:/DND/prisma\"/*.ts)",
+      "Bash(DATABASE_URL=\"file:../data/dnd-v0.1.sqlite\" pnpm exec prisma generate --schema=\"../prisma/schema.prisma\")",
+      "Bash(pnpm add:*)",
+      "Bash(pnpm test:*)",
+      "Bash(timeout 5 pnpm dev)",
+      "Bash(timeout 8 pnpm dev)"
+    ]
+  }
+}
